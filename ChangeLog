@@ -1,3 +1,57 @@
+Mon Nov 30 17:22:11 2026  Rob Lauer  <rclauer@gmail.com>
+
+	[1.0.2]:
+	* VERSION: bump
+	* README.md: generated
+	* .gitignore: updated by CPAN::Maker::Bootstrapper
+	* .includes/add-plugin.mk:  add by CPAN::Maker::Bootstrapper
+	* .includes/bash-completion.mk: likewise
+	* .includes/bootstrap.mk: likewise
+	* .includes/build-init.mk: likewise
+	* .includes/builder.mk: likewise
+	* .includes/git.mk: likewise
+	* .includes/help.mk: likewise
+	* .includes/local.mk: likewise
+	* .includes/modulino.mk: likewise
+	* .includes/perl.mk: likewise
+	* .includes/test.mk: likewise
+	* .includes/update.mk: likewise
+	* .includes/upgrade.mk: likewise
+	* .includes/version.mk: likewise
+	* build-mirrors: likewise
+	* builder: likewise
+	* builder.env: likewise
+	* buildspec.yml: likewise
+	* config.mk: likewise
+	* cpanfile: generated
+	* Makefile: likewise (old Makefile moved to project.mk)
+	* 404.html: renamed
+	* bedrock-miniserver.yml
+	- renamed from birds.yml
+	- not-found.html -> 404.html
+	* bin/bird-bot.in: new
+	* birds.json
+	- added some new birds
+	* images/anhinga.png: new
+	* images/egret.png: new
+	* images/emperor_penquin.png: new
+	* images/laughing_gull.png: new
+	* images/lauging_gull.png: new
+	* images/sandpiper.png: new
+	* lib/Bedrock/BirdBot.pm.in
+	- replace LWP w/HTTP::Tiny
+	* project.mk
+	- renamed from old Makefile
+	- refactored
+	* recommends: generated
+	* requires: generated
+	* suggests: generated
+	* t/00-bedrock-birdbot.t: new
+	* t/01-http-tiny.t: new
+	* test-requires: generated
+	* version.mk: deleted
+
+
 Fri Feb  6 10:52:31 2026  Rob Lauer  <rclauer@gmail.com>
 
 	[1.0.1]:

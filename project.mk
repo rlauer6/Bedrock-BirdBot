@@ -23,35 +23,33 @@ autocomplete-example.zip: index.roc birds.json birds.css autocomplete.js
 	cp autocomplete.js $$install_dir/htm/javascript; \
 	(cd $$install_dir && zip -r - .) >$@
 
+# catch a single bird
 .PHONY: bird
 bird:
-	if [[ -n "$$BIRD" ]]; then \
-	  BIRD_OPTION="--bird $$BIRD"; \
-	else \
-	  echo "SET BIRD first"; \
+	@if [[ -z "$$BIRD" ]]; then \
+	  echo "usage: make bird BIRD=cardinal"; \
 	  exit 1; \
 	fi; \
 	if [[ -n "$$DEBUG" ]]; then \
 	  DEBUG="--log-level debug"; \
-	if; \
-	if [[ -n "$$SLEEP" ]]; then \
-	  SLEEP="--sleep-time $$SLEEP"; \
 	fi; \
-	PERL5LIB=lib:local/lib/perl5:$PERL5LIB bin/bird-bot  \
-	  $$SLEEP $$DEBUG -a birds.json $$BIRD_OPTION --overwrite
+	PERL5LIB=lib:local/lib/perl5:$$PERL5LIB bin/bird-bot  \
+	  $$DEBUG -a birds.json --bird "$$BIRD" --overwrite
 
+# recreates birds.json from birds.txt
+# $$MAX_BIRDS, $$SLEEP are governors so we don't throttled
 $(AUTOCOMPLETE): birds.txt
-	if [[ -n "$$MAX_BIRDS" ]]; then \
+	@if [[ -n "$$MAX_BIRDS" ]]; then \
 	  MAX_BIRDS_OPTION="-m $$MAX_BIRDS"; \
 	fi; \
-	if [[ -n "$$BIRD" ]]; then \
-	  BIRD_OPTION="--bird $$BIRD"; \
+	if [[ -z "$$SLEEP" ]]; then \
+	  SLEEP=2; \
 	fi; \
-	if [[ -n "$$SLEEP" ]]; then \
-	  SLEEP="--sleep-time $$SLEEP"; \
+	if [[ -n "$$DEBUG" ]]; then \
+	  DEBUG="--log-level debug"; \
 	fi; \
 	PERL5LIB=lib:local/lib/perl5:$PERL5LIB bin/bird-bot \
-	  $$SLEEP -a $@ $$MAX_BIRDS_OPTION $$BIRD_OPTION --overwrite --manifest $<
+	  $$DEBUG $$SLEEP -a $@ $$MAX_BIRDS_OPTION --sleep-time "$$SLEEP" --overwrite --manifest $<
 
 CLEANFILES += autocomplete-example.tar.gz
 
