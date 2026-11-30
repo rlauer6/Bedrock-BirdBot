@@ -7,6 +7,7 @@ use Bedrock qw(choose);
 use Carp;
 use CLI::Simple;
 use CLI::Simple::Constants qw(:booleans :chars %LOG_LEVELS);
+use CLI::Simple::Utils qw(slurp_json);
 use Data::Dumper;
 use English qw(_no_match_vars);
 use File::Basename qw(basename fileparse);
@@ -15,7 +16,7 @@ use JSON;
 use Image::Magick;
 use Log::Log4perl qw(:easy);
 use Log::Log4perl::Level;
-use LWP::UserAgent;
+use HTTP::Tiny;
 use List::Util qw(pairs uniq);
 use URI::Escape;
 
@@ -68,18 +69,40 @@ sub resize {
   return $outfile;
 }
 
-########################################################################
 sub fetch_image {
+  my ( $self, $image_url, $filename ) = @_;
+
+  my $img = $self->get_ua->get($image_url);
+
+  if ( !$img->{success} ) {
+    $self->get_logger->error(
+      sprintf 'Image download failed: HTTP %s %s [%s]',
+      $img->{status} // 'unknown',
+      $img->{reason} // 'unknown', $image_url
+    );
+
+    $self->get_logger->debug( sprintf 'Response: %s', $img->{content} // q{} );
+
+    return;
+  }
+
+  $self->save_image( $filename => $img->{content} );
+
+  return $img->{success};
+}
+
+########################################################################
+sub x_fetch_image {
 ########################################################################
   my ( $self, $image_url, $filename ) = @_;
 
   my $img = $self->get_ua->get($image_url);
 
-  return if !$img->is_success;
+  return if !$img->{success};
 
-  $self->save_image( $filename => $img->decoded_content );
+  $self->save_image( $filename => $img->{content} );
 
-  return $img->is_success;
+  return $img->{success};
 }
 
 ########################################################################
@@ -122,9 +145,9 @@ sub get_image_url {
   my $info_res = $ua->get($info_url);
 
   return
-    if !$info_res->is_success;
+    if !$info_res->{success};
 
-  my $info_data = decode_json( $info_res->decoded_content );
+  my $info_data = decode_json( $info_res->{content} );
 
   my ($page) = values %{ $info_data->{query}{pages} // {} };
 
@@ -190,7 +213,7 @@ sub init {
 
   $self->fetch_bird_list;
 
-  my $ua = LWP::UserAgent->new( agent => 'BirdImageBot/1.0' );
+  my $ua = HTTP::Tiny->new( agent => 'BirdImageBot/1.0', verify_SSL => 1 );
 
   $self->set_ua($ua);
 
@@ -244,7 +267,7 @@ sub cmd_download {
   my $num_birds = scalar @birds;
 
   if ( !$num_birds ) {
-    WARN 'Sorry, no birds in list!';
+    $self->get_logger->warn('Sorry, no birds in list!');
     return 1;
   }
 
@@ -258,10 +281,28 @@ sub cmd_download {
   my $out_dir = $self->get_out_dir;
   my @bird_map;
 
+  my $autocomplete_file = slurp_json( $self->get_autocomplete_file );
+
+  $self->get_logger->debug(
+    Dumper(
+      [ autocomplete_file => $autocomplete_file,
+        overwrite         => $self->get_overwrite,
+      ]
+    )
+  );
+
   for my $bird (@birds) {
     last if $max_birds && $index > $max_birds;
 
+    my ($exists) = grep {/$bird/i} map { $_->{label} } @{$autocomplete_file};
+
+    if ($exists) {
+      $self->get_logger->warn( sprintf '%s already exists as %s', $bird, $exists );
+      next;
+    }
+
     my $png_file = sprintf '%s/%s.png', $self->get_img_dir, fix_filename($bird);
+
     if ( !$self->get_force && -e $png_file ) {
       $self->get_logger->info( sprintf 'Skipping %s...already downloaded and resized.', $png_file );
       push @bird_map, $bird;
@@ -273,19 +314,19 @@ sub cmd_download {
 
     my $search_res = $self->find_bird($bird);
 
-    if ( !$search_res->is_success ) {
+    if ( !$search_res->{success} ) {
       ERROR sprintf 'ERROR: could not find %s...skipping', $bird;
       next;
     }
 
     $self->get_logger->info( sprintf 'Found %s!', $bird );
 
-    my $search_data = decode_json( $search_res->decoded_content );
+    my $search_data = decode_json( $search_res->{content} );
 
     $self->get_logger->debug( Dumper( [ search_data => $search_data ] ) );
 
     my $hit = $search_data->{query}{search}[0]{title} or do {
-      $self->get_logger->warn( sprintf 'Sadly no such bird ($%s) found in our search', $bird );
+      $self->get_logger->warn( sprintf 'Sadly no such bird (%s) was found in our search', $bird );
       next;
     };
 
@@ -294,11 +335,11 @@ sub cmd_download {
     my $image_url = $self->get_image_url( $hit, $bird );
 
     if ( !$image_url ) {
-      $self->get_logger->warn( sprintf 'Sadly no image found for %s', $bird );
+      $self->get_logger->warn( sprintf 'Sadly no image was found for %s', $bird );
       next;
     }
 
-    $self->get_logger->info( sprintf 'TWEET! TWEET!=> [%s]', $image_url );
+    $self->get_logger->info( sprintf 'TWEET! TWEET! => [%s]', $image_url );
 
     my ($ext) = $image_url =~ /[.]([[:alnum:]]+)(?:[?].*)?$/xsm;
 
@@ -307,9 +348,9 @@ sub cmd_download {
     my $filename = sprintf '%s/%s.%s', $out_dir, fix_filename($bird), $ext;
 
     if ( !$self->fetch_image( $image_url, $filename ) ) {
-      $self->get_logger->warn( sprintf 'Sadly...we failed to download image for %s', $bird );
+      $self->get_logger->warn( sprintf 'Sadly...we failed to download an image for %s', $bird );
       $self->get_logger->warn( sprintf '...try again later.' );
-      return 1;
+      return $FAILURE;
     }
     else {
       $self->get_logger->info( sprintf 'TWEET! TWEET! TWEET!...downloaded an image for %s', $bird );
@@ -329,32 +370,16 @@ sub cmd_download {
     sleep $self->get_sleep_time;
   }
 
-  my $autocomplete_file = $self->get_autocomplete_file;
-
-  $self->get_logger->debug(
-    Dumper(
-      [ bird_map          => \@bird_map,
-        autocomplete_file => $autocomplete_file,
-        overwrite         => $self->get_overwrite,
-      ]
-    )
-  );
-
   if (@bird_map) {
-    if ( -e $autocomplete_file && $self->get_overwrite ) {
-      local $RS = undef;
-
-      open my $fh, '<', $autocomplete_file;
-      my $old_bird_map = decode_json(<$fh>);
-      close $fh;
-
-      my @birds = map { $_->{label} } @{$old_bird_map};
+    if ( $self->get_overwrite ) {
+      my @birds = map { $_->{label} } @{$autocomplete_file};
       @bird_map = uniq( @birds, @bird_map );
     }
 
-    if ( !-e $autocomplete_file || $self->get_overwrite ) {
-      open my $fh, '>', $autocomplete_file
-        or croak sprintf "ERROR: could not open %s for writing\n%s", $autocomplete_file, $OS_ERROR;
+    if ( !-e $self->get_autocomplete_file || $self->get_overwrite ) {
+
+      open my $fh, '>', $self->get_autocomplete_file
+        or croak sprintf "ERROR: could not open %s for writing\n%s", $self->get_autocomplete_file, $OS_ERROR;
 
       my $idx = 1;
 
@@ -367,7 +392,7 @@ sub cmd_download {
     }
   }
 
-  return 0;
+  return $SUCCESS;
 }
 
 ########################################################################
@@ -392,7 +417,7 @@ sub main {
 
   my @extra_options = qw(bird_list ua);
 
-  my $cli = BirdBot->new(
+  my $cli = Bedrock::BirdBot->new(
     commands        => \%commands,
     option_specs    => \@option_specs,
     extra_options   => \@extra_options,
