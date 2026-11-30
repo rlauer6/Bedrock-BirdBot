@@ -15,14 +15,14 @@ directory_index:
   /birds: index.roc
 
 error_document:
-  404: /birds/not-found.html
+  404: /birds/404.html
 
 aliases:
   /birds/javascript/birds.js: birds.js
   /birds/css/birds.css: birds.css
   /birds/img: images
   /birds/javascript/autocomplete.js: autocomplete.js
-  /birds/not-found.html: not-found.html
+  /birds/404.html: 404.html
   /favicon.ico: favicon.ico
 
 session:
@@ -43,10 +43,11 @@ routes:
     '/echo/hello': /
 
 overrides:
-  BEDROCK_ERROR_LOCATION: @dist_dir@/htdocs/error.roc
+  BEDROCK_ERROR_LOCATION: '@dist_dir@/htdocs/fancy-error.roc'
 
   autocomplete:
     # Where to find the JSON files (birds.json)
     root: .
     search_key: label
     cache: no
+

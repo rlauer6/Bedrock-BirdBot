@@ -1,0 +1,21 @@
+---
+project:
+  description: Bedrock::BirdBot
+  author:
+    name: Rob Lauer
+    mailto: rclauer@gmail.com
+pm-module: Bedrock::BirdBot
+min-perl-version: 5.010
+dependencies:
+  requires: requires
+  test-requires: test-requires
+  recommends: recommends
+  suggests: suggests
+path:
+  pm-module: lib
+  exe-files: bin
+  tests: t
+extra-files:
+  - ChangeLog
+  - share:
+      - README.md

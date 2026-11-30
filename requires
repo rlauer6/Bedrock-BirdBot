@@ -1,0 +1,8 @@
+Bedrock 3.9.6
+CLI::Simple 2.7.0
+Image::Magick 0
+JSON 4.11
+LWP::UserAgent 6.83
+Log::Log4perl 1.58
+Readonly 2.05
+URI::Escape 5.40

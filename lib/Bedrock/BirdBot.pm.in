@@ -1,11 +1,9 @@
-#!/usr/bin/env perl
-# -*- mode: cperl; -*-
-
-package BirdBot;
+package Bedrock::BirdBot;
 
 use strict;
 use warnings;
 
+use Bedrock qw(choose);
 use Carp;
 use CLI::Simple;
 use CLI::Simple::Constants qw(:booleans :chars %LOG_LEVELS);
@@ -25,6 +23,12 @@ use Readonly;
 Readonly::Scalar our $SEARCH_URL => 'https://commons.wikimedia.org/w/api.php';
 
 use parent qw(CLI::Simple);
+
+__PACKAGE__->use_log4perl( level => 'info' );
+
+caller or exit __PACKAGE__->main;
+
+our $VERSION = '@PACKAGE_VERSION@';
 
 ########################################################################
 sub resize {
@@ -56,6 +60,7 @@ sub resize {
   my $outfile = sprintf '%s/%s.png', $out_dir, $name;
 
   $image->Resize( geometry => $geometry );
+
   open my $ofh, '>', $outfile;
   $image->Write( file => $ofh, filename => $outfile );
   close $ofh;
@@ -72,7 +77,7 @@ sub fetch_image {
 
   return if !$img->is_success;
 
-  save_image( $filename => $img->decoded_content );
+  $self->save_image( $filename => $img->decoded_content );
 
   return $img->is_success;
 }
@@ -126,7 +131,7 @@ sub get_image_url {
   my $image_url = $page->{imageinfo}[0]{url};
 
   if ( !$image_url ) {
-    DEBUG sprintf 'Image URL not found for %s (%s)', $bird, $hit;
+    $self->get_logger->debug( sprintf 'Image URL not found for %s (%s)', $bird, $hit );
   }
 
   return $image_url;
@@ -135,16 +140,16 @@ sub get_image_url {
 ########################################################################
 sub save_image {
 ########################################################################
-  my ( $filename, $image ) = @_;
+  my ( $self, $filename, $image ) = @_;
 
   if ( open my $fh, '>', $filename ) {
     binmode $fh;
     print {$fh} $image;
     close $fh;
+    return;
   }
-  else {
-    warn "Cannot save $filename: $OS_ERROR\n";
-  }
+
+  $self->get_logger->warn("Cannot save $filename: $OS_ERROR");
 
   return;
 }
@@ -179,10 +184,6 @@ sub init {
 ########################################################################
   my ($self) = @_;
 
-  my $log_level = $self->get_log_level || 'info';
-
-  Log::Log4perl->easy_init( $LOG_LEVELS{$log_level} // $LOG_LEVELS{info} );
-
   make_path( $self->get_out_dir );
 
   make_path( $self->get_img_dir );
@@ -203,7 +204,7 @@ sub fetch_bird_list {
 
   my $bird_list_file = $self->get_manifest // 'birds.txt';
 
-  INFO sprintf 'Reading bird list...[%s]', $bird_list_file;
+  $self->get_logger->info( sprintf 'Reading bird list...[%s]', $bird_list_file );
 
   my $bird_list = eval {
     open my $fh, '<', $bird_list_file
@@ -229,14 +230,6 @@ sub fetch_bird_list {
 }
 
 ########################################################################
-sub choose(&) {  ## no critic
-########################################################################
-  my @result = shift->();
-
-  return wantarray ? @result : $result[0];
-}
-
-########################################################################
 sub cmd_download {
 ########################################################################
   my ($self) = @_;
@@ -257,7 +250,8 @@ sub cmd_download {
 
   my $max_birds = $self->get_max_birds;
 
-  INFO sprintf 'Found %d birds in list...attempting to download %d images', $num_birds, $max_birds ? $max_birds : $num_birds;
+  $self->get_logger->info( sprintf 'Found %d birds in list...attempting to download %d images',
+    $num_birds, $max_birds ? $max_birds : $num_birds );
 
   my $index = 1;
 
@@ -269,13 +263,13 @@ sub cmd_download {
 
     my $png_file = sprintf '%s/%s.png', $self->get_img_dir, fix_filename($bird);
     if ( !$self->get_force && -e $png_file ) {
-      INFO sprintf 'Skipping %s...already downloaded and resized.', $png_file;
+      $self->get_logger->info( sprintf 'Skipping %s...already downloaded and resized.', $png_file );
       push @bird_map, $bird;
       $index++;
       next;
     }
 
-    INFO sprintf 'Looking for...[%s] [%d/%d]', $bird, $index++, $max_birds ? $max_birds : $num_birds;
+    $self->get_logger->info( sprintf 'Looking for...[%s] [%d/%d]', $bird, $index++, $max_birds ? $max_birds : $num_birds );
 
     my $search_res = $self->find_bird($bird);
 
@@ -284,27 +278,27 @@ sub cmd_download {
       next;
     }
 
-    INFO sprintf 'Found %s!', $bird;
+    $self->get_logger->info( sprintf 'Found %s!', $bird );
 
     my $search_data = decode_json( $search_res->decoded_content );
 
-    DEBUG Dumper( [ search_data => $search_data ] );
+    $self->get_logger->debug( Dumper( [ search_data => $search_data ] ) );
 
     my $hit = $search_data->{query}{search}[0]{title} or do {
-      WARN sprintf 'Sadly no such bird ($%s) found in our search', $bird;
+      $self->get_logger->warn( sprintf 'Sadly no such bird ($%s) found in our search', $bird );
       next;
     };
 
-    INFO 'TWEET!';
+    $self->get_logger->info('TWEET!');
 
     my $image_url = $self->get_image_url( $hit, $bird );
 
     if ( !$image_url ) {
-      WARN sprintf 'Sadly no image found for %s', $bird;
+      $self->get_logger->warn( sprintf 'Sadly no image found for %s', $bird );
       next;
     }
 
-    INFO sprintf 'TWEET! TWEET!=> [%s]', $image_url;
+    $self->get_logger->info( sprintf 'TWEET! TWEET!=> [%s]', $image_url );
 
     my ($ext) = $image_url =~ /[.]([[:alnum:]]+)(?:[?].*)?$/xsm;
 
@@ -313,22 +307,22 @@ sub cmd_download {
     my $filename = sprintf '%s/%s.%s', $out_dir, fix_filename($bird), $ext;
 
     if ( !$self->fetch_image( $image_url, $filename ) ) {
-      WARN sprintf 'Sadly...we failed to download image for %s', $bird;
-      WARN sprintf '...try again later.';
+      $self->get_logger->warn( sprintf 'Sadly...we failed to download image for %s', $bird );
+      $self->get_logger->warn( sprintf '...try again later.' );
       return 1;
     }
     else {
-      INFO sprintf 'TWEET! TWEET! TWEET!...downloaded an image for %s', $bird;
-      INFO sprintf 'Resizing...%s (%d bytes)', $filename, -s $filename;
+      $self->get_logger->info( sprintf 'TWEET! TWEET! TWEET!...downloaded an image for %s', $bird );
+      $self->get_logger->info( sprintf 'Resizing...%s (%d bytes)', $filename, -s $filename );
 
       my $png = $self->resize( file => $filename, out_dir => $self->get_img_dir );
 
       if ( -s $png ) {
-        INFO sprintf 'TWEET! TWEET! TWEET! TWEET!...resized %s (%d)  successfully!', $png, -s $png;
+        $self->get_logger->info( sprintf 'TWEET! TWEET! TWEET! TWEET!...resized %s (%d)  successfully!', $png, -s $png );
         push @bird_map, $bird;
       }
       else {
-        ERROR sprintf 'ERROR: resizing...%s', $filename;
+        $self->get_logger->error( sprintf 'ERROR: resizing...%s', $filename );
       }
     }
 
@@ -337,11 +331,13 @@ sub cmd_download {
 
   my $autocomplete_file = $self->get_autocomplete_file;
 
-  DEBUG Dumper(
-    [ bird_map          => \@bird_map,
-      autocomplete_file => $autocomplete_file,
-      overwrite         => $self->get_overwrite,
-    ]
+  $self->get_logger->debug(
+    Dumper(
+      [ bird_map          => \@bird_map,
+        autocomplete_file => $autocomplete_file,
+        overwrite         => $self->get_overwrite,
+      ]
+    )
   );
 
   if (@bird_map) {
@@ -367,7 +363,7 @@ sub cmd_download {
       close $fh;
     }
     else {
-      WARN 'WARN: autocomplete file not updated! use --overwrite to force update';
+      $self->get_logger->warn('WARN: autocomplete file not updated! use --overwrite to force update');
     }
   }
 
@@ -411,7 +407,5 @@ sub main {
 
   return $cli->run;
 }
-
-exit main();
 
 1;
